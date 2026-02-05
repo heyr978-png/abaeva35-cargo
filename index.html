@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Abaeva 35 | Cloud System</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --main: #00ff95; --bg: #0d0d0d; --card: #1a1a1a; }
+        body { background: var(--bg); color: #fff; font-family: 'Segoe UI', sans-serif; margin: 0; padding: 20px; }
+        .hidden { display: none !important; }
+        .card { background: var(--card); padding: 20px; border-radius: 15px; border: 1px solid #333; margin-bottom: 20px; }
+        input, textarea { width: 100%; padding: 12px; margin: 10px 0; background: #000; border: 1px solid #444; color: #fff; border-radius: 5px; box-sizing: border-box; }
+        button { width: 100%; padding: 12px; background: var(--main); border: none; border-radius: 5px; cursor: pointer; font-weight: bold; color: #000; transition: 0.3s; }
+        button:hover { opacity: 0.8; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px; border-bottom: 1px solid #333; text-align: left; }
+        th { color: var(--main); }
+        .nav { display: flex; gap: 10px; margin-bottom: 20px; }
+        .nav button { background: #333; color: #fff; }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen" class="card" style="max-width: 400px; margin: 100px auto;">
+        <h1 style="text-align: center;">ABAEYA 35</h1>
+        <input type="text" id="login-user" placeholder="Логин (admin/user)">
+        <input type="password" id="login-pass" placeholder="Пароль">
+        <button onclick="login()">ВОЙТИ</button>
+    </div>
+
+    <div id="app" class="hidden">
+        <h1 id="user-title" style="color: var(--main); text-align: center;">Система управления</h1>
+        
+        <div id="admin-menu" class="nav hidden">
+            <button onclick="switchTab('priem')">ПРИЁМ</button>
+            <button onclick="switchTab('sklad')">СКЛАД</button>
+            <button onclick="switchTab('vydacha')">ВЫДАЧА</button>
+        </div>
+
+        <div id="tab-priem" class="tab-content hidden">
+            <div class="card">
+                <h2>Оптовый приём (Склад №13)</h2>
+                <p>Вставь трек-коды (каждый с новой строки):</p>
+                <textarea id="bulk-tracks" rows="8" placeholder="Пример:&#10;TRACK123&#10;TRACK456"></textarea>
+                <button onclick="bulkImport()">ЗАГРУЗИТЬ В ОБЛАКО</button>
+            </div>
+        </div>
+
+        <div id="tab-sklad" class="tab-content hidden">
+            <div class="card">
+                <h2>Товары на складе</h2>
+                <table id="table-sklad">
+                    <thead><tr><th>Трек-код</th><th>Статус</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="tab-vydacha" class="tab-content hidden">
+            <div class="card">
+                <h2>Выдача товара</h2>
+                <input type="text" id="search-track" placeholder="Введите или отсканируйте трек">
+                <button onclick="processIssue()">ПОДТВЕРДИТЬ ВЫДАЧУ</button>
+            </div>
+            <div class="card">
+                <h3>Недавний архив (Выдано)</h3>
+                <table id="table-archive">
+                    <thead><tr><th>Трек-код</th><th>Статус</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+
+        <button onclick="location.reload()" style="background:#444; color:#fff; margin-top: 20px; width: 150px;">ВЫЙТИ</button>
+    </div>
+
+<script>
+    // ИНИЦИАЛИЗАЦИЯ SUPABASE
+    const _URL = "https://ywcizwagzauodgmujipz.supabase.co";
+    const _KEY = "sb_publishable_Hh-mczsjv_VLwbTWcpwTMw_iBWjQuhA";
+    const _supabase = supabase.createClient(_URL, _KEY);
+
+    let role = "";
+
+    async function login() {
+        const u = document.getElementById('login-user').value.toLowerCase();
+        const p = document.getElementById('login-pass').value;
+
+        if (u === 'admin' && p === '123') {
+            role = 'admin';
+            document.getElementById('admin-menu').classList.remove('hidden');
+            switchTab('priem');
+        } else if (u === 'user' && p === '111') {
+            role = 'user';
+            switchTab('sklad'); 
+        } else {
+            alert("Неверные данные!"); return;
+        }
+
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+        document.getElementById('user-title').innerText = role === 'admin' ? "АДМИН: СКЛАД №13" : "КЛИЕНТ: МОИ ПОСЫЛКИ";
+    }
+
+    function switchTab(tabId) {
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.add('hidden'));
+        document.getElementById('tab-' + tabId).classList.remove('hidden');
+        refreshData();
+    }
+
+    // ЗАГРУЗКА ПАЧКИ ТРЕКОВ
+    async function bulkImport() {
+        const text = document.getElementById('bulk-tracks').value.trim();
+        if (!text) return;
+        
+        const tracks = text.split('\n').map(t => ({ 
+            track: t.trim(), 
+            status: 'ready' 
+        })).filter(t => t.track.length > 0);
+
+        const { error } = await _supabase.from('parcels').insert(tracks);
+        
+        if (error) {
+            alert("Ошибка: " + error.message);
+        } else {
+            alert("Готово! Принято: " + tracks.length);
+            document.getElementById('bulk-tracks').value = "";
+            refreshData();
+        }
+    }
+
+    // ВЫДАЧА (МЕНЯЕМ СТАТУС)
+    async function processIssue() {
+        const t = document.getElementById('search-track').value.trim();
+        const { error } = await _supabase.from('parcels')
+            .update({ status: 'issued' })
+            .eq('track', t);
+
+        if (error) alert("Ошибка при выдаче");
+        else {
+            alert("Посылка " + t + " выдана!");
+            document.getElementById('search-track').value = "";
+            refreshData();
+        }
+    }
+
+    // СИНХРОНИЗАЦИЯ С ОБЛАКОМ
+    async function refreshData() {
+        const { data: parcels, error } = await _supabase.from('parcels').select('*');
+        
+        if (parcels) {
+            const readyList = parcels.filter(p => p.status === 'ready');
+            const issuedList = parcels.filter(p => p.status === 'issued');
+
+            document.querySelector('#table-sklad tbody').innerHTML = readyList
+                .map(p => `<tr><td>${p.track}</td><td style="color:var(--main)">На складе</td></tr>`).join('');
+
+            document.querySelector('#table-archive tbody').innerHTML = issuedList
+                .map(p => `<tr><td>${p.track}</td><td style="color:#888">Выдано</td></tr>`).join('');
+        }
+    }
+
+    // Авто-обновление каждые 10 секунд для клиента
+    setInterval(() => { if(role) refreshData(); }, 10000);
+
+</script>
+</body>
+</html>
